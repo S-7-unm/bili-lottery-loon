@@ -1,4 +1,4 @@
-// B站抽奖维护台 Loon 版 v0.2.4
+// B站抽奖维护台 Loon 版 v0.2.5
 // 原理同 Biliverse：改写「我的」页面数据塞入口，假地址返回面板，面板接口由本脚本处理。
 const STORE_KEY = 'bili-lottery-maintenance-cookie';
 const ENTRY_ID = 129515499;
@@ -237,7 +237,7 @@ function render(){
   d.querySelector('.txt').textContent=it.text||'（无文字）';
   d.querySelector('input').onchange=function(e){it.checked=e.target.checked;updateDel()};
   d.onclick=function(e){if(e.target.tagName==='INPUT')return;
-   window.location.href='bilibili://following/detail/'+it.id};
+   window.location.href='https://t.bilibili.com/'+it.id};
   list.appendChild(d)});
  updateDel()}
 document.querySelectorAll('[data-sel]').forEach(function(b){
