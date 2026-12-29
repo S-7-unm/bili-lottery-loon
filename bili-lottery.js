@@ -1,4 +1,4 @@
-// B站抽奖维护台 Loon 版 v0.2.0
+// B站抽奖维护台 Loon 版 v0.2.2
 // 原理同 Biliverse：改写「我的」页面数据塞入口，假地址返回面板，面板接口由本脚本处理。
 const STORE_KEY = 'bili-lottery-maintenance-cookie';
 const ENTRY_ID = 129515499;
@@ -106,7 +106,7 @@ async function deleteChunk(cookie, ids) {
         cookie, JSON.stringify({ dyn_id_str: id }));
       if (r.code === 0) ok++; else failed.push({ id, code: r.code, message: r.message || '' });
     } catch (e) { failed.push({ id, code: -1, message: String(e.message || e) }); }
-    await sleep(1600);
+    await sleep(900);
   }
   return { ok, failed };
 }
@@ -253,7 +253,7 @@ delBtn.onclick=function(){var ids=selected();if(!ids.length)return;
  function next(){progress(done,ids.length);
   if(done>=ids.length){setStatus('删除完成：成功 '+ok+' 条，失败 '+fail+' 条。重新扫描可确认。');
    scanBtn.disabled=false;return}
-  var chunk=ids.slice(done,done+20);
+  var chunk=ids.slice(done,done+5);
   setStatus('删除中 '+done+'/'+ids.length+'…保持页面打开');
   api('delete',{ids:chunk}).then(function(r){
    if(r.error){setStatus('删除中断：'+r.error);scanBtn.disabled=false;return}
