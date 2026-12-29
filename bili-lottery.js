@@ -1,4 +1,4 @@
-// B站抽奖维护台 Loon 版 v0.2.3
+// B站抽奖维护台 Loon 版 v0.2.4
 // 原理同 Biliverse：改写「我的」页面数据塞入口，假地址返回面板，面板接口由本脚本处理。
 const STORE_KEY = 'bili-lottery-maintenance-cookie';
 const ENTRY_ID = 129515499;
@@ -126,7 +126,9 @@ select{font-size:15px;padding:8px;border-radius:8px;border:1px solid #e3e5e7;bac
 #status{color:#61666d;font-size:14px;line-height:1.6;white-space:pre-wrap}
 .bar{height:8px;background:#eef1f3;border-radius:999px;overflow:hidden;margin-top:10px;display:none}
 .bar>div{height:100%;width:0;background:#00aeec;transition:width .3s}
-.item{display:flex;gap:10px;padding:10px 0;border-bottom:1px solid #f1f2f3;font-size:14px}
+.item{display:flex;gap:10px;padding:10px 0;border-bottom:1px solid #f1f2f3;font-size:14px;cursor:pointer}
+.item:active{background:rgba(0,174,236,.08)}
+.open{color:#00aeec;font-size:12px;flex:none}
 .tag{flex:none;height:fit-content;padding:2px 8px;border-radius:6px;color:#fff;font-size:12px}
 .drawn{background:#00aeec}.pending{background:#fb7299}.normal{background:#9499a0}
 .unknown{background:#f5a623}.suspected{background:#ff8f3d}
@@ -229,10 +231,13 @@ function render(){
   d.innerHTML='<input type="checkbox" '+(it.checked?'checked':'')+
    (it.category==='pending'?' disabled':'')+'>'+
    '<span class="tag '+it.category+'">'+names[it.category]+'</span>'+
-   '<div><div class="meta"></div><div class="txt"></div></div>';
+   '<div style="flex:1"><div class="meta"></div><div class="txt"></div></div>'+
+   '<span class="open">查看 ›</span>';
   d.querySelector('.meta').textContent=it.author+' · '+it.date;
   d.querySelector('.txt').textContent=it.text||'（无文字）';
   d.querySelector('input').onchange=function(e){it.checked=e.target.checked;updateDel()};
+  d.onclick=function(e){if(e.target.tagName==='INPUT')return;
+   window.location.href='bilibili://following/detail/'+it.id};
   list.appendChild(d)});
  updateDel()}
 document.querySelectorAll('[data-sel]').forEach(function(b){
