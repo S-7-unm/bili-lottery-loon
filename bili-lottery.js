@@ -1,4 +1,4 @@
-// B站抽奖维护台 Loon 版 v0.2.6
+// B站抽奖维护台 Loon 版 v0.2.7
 // 原理同 Biliverse：改写「我的」页面数据塞入口，假地址返回面板，面板接口由本脚本处理。
 const STORE_KEY = 'bili-lottery-maintenance-cookie';
 const ENTRY_ID = 129515499;
@@ -113,8 +113,9 @@ async function deleteChunk(cookie, ids) {
 }
 
 const PANEL_HTML = `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>抽奖维护</title><style>
+*{box-sizing:border-box}html,body{overflow-x:hidden;max-width:100%}
 body{font-family:-apple-system,sans-serif;margin:0;padding:16px;background:#f6f7f8;color:#18191c}
 h1{font-size:20px;margin:4px 0 12px}.card{background:#fff;border-radius:12px;padding:14px;margin-bottom:12px}
 button{background:#00aeec;color:#fff;border:0;border-radius:8px;padding:9px 14px;font-size:15px}
@@ -126,7 +127,7 @@ select{font-size:15px;padding:8px;border-radius:8px;border:1px solid #e3e5e7;bac
 #status{color:#61666d;font-size:14px;line-height:1.6;white-space:pre-wrap}
 .bar{height:8px;background:#eef1f3;border-radius:999px;overflow:hidden;margin-top:10px;display:none}
 .bar>div{height:100%;width:0;background:#00aeec;transition:width .3s}
-.item{display:flex;gap:10px;padding:10px 0;border-bottom:1px solid #f1f2f3;font-size:14px;cursor:pointer}
+.item{display:flex;gap:10px;padding:10px 0;min-width:0;border-bottom:1px solid #f1f2f3;font-size:14px;cursor:pointer}
 .item:active{background:rgba(0,174,236,.08)}
 .open{color:#00aeec;font-size:12px;flex:none}
 .tag{flex:none;height:fit-content;padding:2px 8px;border-radius:6px;color:#fff;font-size:12px}
@@ -138,7 +139,7 @@ select{font-size:15px;padding:8px;border-radius:8px;border:1px solid #e3e5e7;bac
 button.chip.on{background:#00aeec;color:#fff}select{background:#232427;color:#e3e5e7;border-color:#444}
 .bar{background:#33363a}}
 </style></head><body>
-<h1>B站抽奖维护台 v0.2.6</h1>
+<h1>B站抽奖维护台 v0.2.7</h1>
 <div class="card">
 <div class="row"><label>扫描范围</label>
 <select id="range"><option value="100">最近 100 条动态</option>
@@ -231,7 +232,7 @@ function render(){
   d.innerHTML='<input type="checkbox" '+(it.checked?'checked':'')+
    (it.category==='pending'?' disabled':'')+'>'+
    '<span class="tag '+it.category+'">'+names[it.category]+'</span>'+
-   '<div style="flex:1"><div class="meta"></div><div class="txt"></div></div>'+
+   '<div style="flex:1;min-width:0;overflow-wrap:anywhere;word-break:break-word"><div class="meta"></div><div class="txt"></div></div>'+
    '<span class="open">查看 ›</span>';
   d.querySelector('.meta').textContent=it.author+' · '+it.date;
   d.querySelector('.txt').textContent=it.text||'（无文字）';
