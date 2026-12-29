@@ -1,4 +1,4 @@
-// B站抽奖维护台 Loon 版 v0.3.3
+// B站抽奖维护台 Loon 版 v0.3.4
 // 原理同 Biliverse：改写「我的」页面数据塞入口，假地址返回面板，面板接口由本脚本处理。
 const STORE_KEY = 'bili-lottery-maintenance-cookie';
 const ENTRY_ID = 129515499;
@@ -207,9 +207,9 @@ select{font-size:15px;padding:8px;border-radius:8px;border:1px solid #e3e5e7;bac
 .item:active{background:rgba(0,174,236,.08)}
 .open{color:#00aeec;font-size:12px;flex:none}
 .tag{flex:none;height:fit-content;padding:2px 8px;border-radius:6px;color:#fff;font-size:12px}
-.drawn{background:#00aeec}.pending{background:#fb7299}.normal{background:#9499a0}
-.unknown{background:#f5a623}.suspected{background:#8e6cc8}.suspected-done{background:#2ea86a}
-button.chip.c-drawn{border:2px solid #00aeec}button.chip.c-pending{border:2px solid #fb7299}
+.drawn{background:#0077b6}.pending{background:#7fc8e8}.normal{background:#9499a0}
+.unknown{background:#f5a623}.suspected{background:#b79ced}.suspected-done{background:#6d28a8}
+button.chip.c-drawn{border:2px solid #0077b6}button.chip.c-pending{border:2px solid #7fc8e8}
 button.chip.c-suspected{border:2px solid #8e6cc8}
 .meta{color:#9499a0;font-size:12px}.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 @media(prefers-color-scheme:dark){body{background:#17181a;color:#e3e5e7}.card{background:#232427}
@@ -217,7 +217,7 @@ button.chip.c-suspected{border:2px solid #8e6cc8}
 button.chip.on{background:#00aeec;color:#fff}select{background:#232427;color:#e3e5e7;border-color:#444}
 .bar{background:#33363a}}
 </style></head><body>
-<h1>B站抽奖维护台 v0.3.3</h1>
+<h1>B站抽奖维护台 v0.3.4</h1>
 <div class="card">
 <div class="row"><label>扫描范围</label>
 <select id="range"><option value="100">最近 100 条动态</option>
