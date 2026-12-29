@@ -1,4 +1,4 @@
-// B站抽奖维护台 Loon 版 v0.2.2
+// B站抽奖维护台 Loon 版 v0.2.3
 // 原理同 Biliverse：改写「我的」页面数据塞入口，假地址返回面板，面板接口由本脚本处理。
 const STORE_KEY = 'bili-lottery-maintenance-cookie';
 const ENTRY_ID = 129515499;
@@ -99,16 +99,17 @@ async function checkStatus(cookie, origIds) {
 
 async function deleteChunk(cookie, ids) {
   const csrf = cookieVal(cookie, 'bili_jct');
-  let ok = 0; const failed = [];
-  for (const id of ids) {
+  let ok = 0; const failed = []; let risk = false;
+  for (let i = 0; i < ids.length; i++) { const id = ids[i];
     try {
       const r = await http('post', 'https://api.bilibili.com/x/dynamic/feed/operate/remove?platform=web&csrf=' + csrf,
         cookie, JSON.stringify({ dyn_id_str: id }));
-      if (r.code === 0) ok++; else failed.push({ id, code: r.code, message: r.message || '' });
+      if (r.code === 0) ok++; else { failed.push({ id, code: r.code, message: r.message || '' });
+        if (r.code === -352 || r.code === -412 || r.code === 429) risk = true; }
     } catch (e) { failed.push({ id, code: -1, message: String(e.message || e) }); }
-    await sleep(900);
+    if (i < ids.length - 1) await sleep(500 + Math.floor(Math.random() * 300));
   }
-  return { ok, failed };
+  return { ok, failed, risk };
 }
 
 const PANEL_HTML = `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">
@@ -253,11 +254,15 @@ delBtn.onclick=function(){var ids=selected();if(!ids.length)return;
  function next(){progress(done,ids.length);
   if(done>=ids.length){setStatus('删除完成：成功 '+ok+' 条，失败 '+fail+' 条。重新扫描可确认。');
    scanBtn.disabled=false;return}
-  var chunk=ids.slice(done,done+5);
+  var chunk=ids.slice(done,done+1);
   setStatus('删除中 '+done+'/'+ids.length+'…保持页面打开');
   api('delete',{ids:chunk}).then(function(r){
    if(r.error){setStatus('删除中断：'+r.error);scanBtn.disabled=false;return}
-   ok+=r.ok;fail+=r.failed.length;done+=chunk.length;next()})
+   ok+=r.ok;fail+=r.failed.length;done+=chunk.length;
+   if(r.risk){progress(done,ids.length);
+    setStatus('触发 B 站风控，已自动停止。成功 '+ok+' 条，失败 '+fail+' 条，剩 '+(ids.length-done)+' 条没删。过段时间再继续。');
+    scanBtn.disabled=false;return}
+   next()})
   .catch(function(e){setStatus('删除中断：'+e);scanBtn.disabled=false})}
  next()};
 </script></body></html>`;
