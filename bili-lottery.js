@@ -1,4 +1,4 @@
-// B站抽奖维护台 Loon 版 v0.3.5
+// B站抽奖维护台 Loon 版 v0.3.6
 // 原理同 Biliverse：改写「我的」页面数据塞入口，假地址返回面板，面板接口由本脚本处理。
 const STORE_KEY = 'bili-lottery-maintenance-cookie';
 const ENTRY_ID = 129515499;
@@ -220,7 +220,7 @@ button.chip.c-suspected{border:2px solid #8e6cc8}
 button.chip.on{background:#00aeec;color:#fff}select{background:#232427;color:#e3e5e7;border-color:#444}
 .bar{background:#33363a}}
 </style></head><body>
-<h1>B站抽奖维护台 v0.3.5</h1>
+<h1>B站抽奖维护台 v0.3.6</h1>
 <div class="card">
 <div class="row"><label>扫描范围</label>
 <select id="range"><option value="100">最近 100 条动态</option>
@@ -382,16 +382,20 @@ function updateDel(){var n=selected().length;
  delBtn.disabled=!n;delBtn.textContent='删除勾选（'+n+' 条）'}
 delBtn.onclick=function(){var ids=selected();if(!ids.length)return;
  if(!confirm('确定删除勾选的 '+ids.length+' 条动态吗？删除不可恢复，未开奖的不在其中。'))return;
- delBtn.disabled=true;scanBtn.disabled=true;var done=0,ok=0,fail=0;
+ delBtn.disabled=true;scanBtn.disabled=true;var done=0,ok=0,fail=0,deletedIds={};
  function next(){progress(done,ids.length);
-  if(done>=ids.length){setStatus('删除完成：成功 '+ok+' 条，失败 '+fail+' 条。重新扫描可确认。');
-   scanBtn.disabled=false;return}
+  if(done>=ids.length){
+   items=items.filter(function(i){return !deletedIds[i.id]});
+   setStatus('删除完成：成功 '+ok+' 条，失败 '+fail+' 条。列表已更新，剩 '+items.length+' 条转发。');
+   scanBtn.disabled=false;render();return}
   var chunk=ids.slice(done,done+1);
   setStatus('删除中 '+done+'/'+ids.length+'…保持页面打开');
   api('delete',{ids:chunk}).then(function(r){
    if(r.error){setStatus('删除中断：'+r.error);scanBtn.disabled=false;return}
    ok+=r.ok;fail+=r.failed.length;done+=chunk.length;
+   if(r.ok)deletedIds[chunk[0]]=true;
    if(r.risk){progress(done,ids.length);
+    items=items.filter(function(i){return !deletedIds[i.id]});render();
     setStatus('触发 B 站风控，已自动停止。成功 '+ok+' 条，失败 '+fail+' 条，剩 '+(ids.length-done)+' 条没删。过段时间再继续。');
     scanBtn.disabled=false;return}
    next()})
