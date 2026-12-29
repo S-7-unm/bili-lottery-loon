@@ -2,7 +2,7 @@
 #!desc = 在哔哩哔哩 App「我的 → 更多服务」里加「抽奖维护」入口，点开面板扫描转发动态，只删已开奖的官方抽奖，未开奖自动锁定。原理同 Biliverse：改写「我的」页面数据塞入口，假地址返回面板。
 #!author = mu
 #!system = iOS,iPadOS
-#!version = 0.3.2
+#!version = 0.3.3
 #!date = 2026-12-29
 #!tag = 哔哩哔哩,工具
 
@@ -10,9 +10,9 @@
 response if ${url} ~= /^https:\/\/app\.bilibili\.com\/x\/v2\/account\/mine(\/ipad)?\?/ then response.json.jq(`if .data.sections_v2 then .data.sections_v2 |= map(if .title == "更多服务" and ([.items[]? | select(.id == 129515499)] | length == 0) then .items += [{"id":129515499,"title":"抽奖维护","icon":"https://www.bilibili.com/favicon.ico","uri":"bilibili://web/general?url=https%3A%2F%2Fapp.bilibili.com%2Flottery-maintenance%2F","common_op_item":{}}] else . end) else . end`)
 
 [Script]
-http-response ^https?:\/\/app\.bili(bili\.com|api\.net)\/x\/v2\/account\/mine(\/ipad)?\? script-path=https://raw.githubusercontent.com/S-7-unm/bili-lottery-loon/main/bili-lottery-032.js, requires-body=true, timeout=30, tag=抽奖维护.入口
-http-request ^https:\/\/app\.bilibili\.com\/lottery-maintenance(\/.*)?$ script-path=https://raw.githubusercontent.com/S-7-unm/bili-lottery-loon/main/bili-lottery-032.js, requires-body=true, timeout=180, tag=抽奖维护.面板
-http-request ^https:\/\/api\.bilibili\.com\/x\/(polymer|dynamic|web-interface\/nav) script-path=https://raw.githubusercontent.com/S-7-unm/bili-lottery-loon/main/bili-lottery-032.js, timeout=30, tag=抽奖维护.凭据
+http-response ^https?:\/\/app\.bili(bili\.com|api\.net)\/x\/v2\/account\/mine(\/ipad)?\? script-path=https://raw.githubusercontent.com/S-7-unm/bili-lottery-loon/main/bili-lottery-033.js, requires-body=true, timeout=30, tag=抽奖维护.入口
+http-request ^https:\/\/app\.bilibili\.com\/lottery-maintenance(\/.*)?$ script-path=https://raw.githubusercontent.com/S-7-unm/bili-lottery-loon/main/bili-lottery-033.js, requires-body=true, timeout=180, tag=抽奖维护.面板
+http-request ^https:\/\/api\.bilibili\.com\/x\/(polymer|dynamic|web-interface\/nav) script-path=https://raw.githubusercontent.com/S-7-unm/bili-lottery-loon/main/bili-lottery-033.js, timeout=30, tag=抽奖维护.凭据
 
 [MitM]
 hostname = app.bilibili.com, api.bilibili.com

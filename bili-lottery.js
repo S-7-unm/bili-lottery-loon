@@ -1,4 +1,4 @@
-// B站抽奖维护台 Loon 版 v0.3.2
+// B站抽奖维护台 Loon 版 v0.3.3
 // 原理同 Biliverse：改写「我的」页面数据塞入口，假地址返回面板，面板接口由本脚本处理。
 const STORE_KEY = 'bili-lottery-maintenance-cookie';
 const ENTRY_ID = 129515499;
@@ -70,7 +70,7 @@ async function scanPage(cookie, offset) {
     const lottery = hasLotteryNode(item.orig);
     let category = 'normal';
     if (lottery) category = 'checking';
-    else if (/抽奖|开奖|中奖|抽[0-9一二三四五六七八九十]+[位名个]/.test(text)) category = 'suspected';
+    else if (/抽奖|开奖|中奖|抽[0-9一二三四五六七八九十]+[位名个]|转发抽|评论抽|抽送|福利抽|抽取|幸运观众|锦鲤/.test(text)) category = 'suspected';
     items.push({ id: item.id_str, origId: item.orig.id_str || '', author, text: text.slice(0, 200),
       drawDate: category === 'suspected' ? parseDrawDate(text, pubTs) : '',
       ageDays: pubTs ? Math.floor((Date.now() / 1000 - pubTs) / 86400) : 0,
@@ -100,24 +100,54 @@ async function checkStatus(cookie, origIds) {
 }
 
 
+function fmtDate(d) {
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
 function parseDrawDate(text, pubTs) {
   if (!text) return '';
-  const now = new Date();
-  const baseYear = pubTs ? new Date(pubTs * 1000).getFullYear() : now.getFullYear();
+  const pub = pubTs ? new Date(pubTs * 1000) : new Date();
+  const baseYear = pub.getFullYear();
   const windows = [];
   let m;
-  const kw = /开奖|抽奖时间|公布|截止/g;
-  while ((m = kw.exec(text))) windows.push(text.slice(Math.max(0, m.index - 25), m.index + 25));
+  const kw = /开奖|抽奖|公布|截止|抽取|揭晓/g;
+  while ((m = kw.exec(text))) windows.push(text.slice(Math.max(0, m.index - 30), m.index + 30));
   if (!windows.length) windows.push(text);
+  const festivals = { '元旦': [1, 1], '情人节': [2, 14], '妇女节': [3, 8], '劳动节': [5, 1], '五一': [5, 1],
+    '儿童节': [6, 1], '七夕': null, '国庆': [10, 1], '十一': [10, 1], '双十一': [11, 11], '双11': [11, 11],
+    '双十二': [12, 12], '双12': [12, 12], '圣诞': [12, 25], '跨年': [12, 31] };
   for (const w of windows) {
     let d = w.match(/(20\d{2})\s*[年.\/-]\s*(\d{1,2})\s*[月.\/-]\s*(\d{1,2})/);
     if (d) return d[1] + '-' + String(d[2]).padStart(2, '0') + '-' + String(d[3]).padStart(2, '0');
-    d = w.match(/(\d{1,2})\s*月\s*(\d{1,2})\s*[日号]/);
-    if (d) {
+    d = w.match(/(\d{1,2})\s*月\s*(\d{1,2})\s*[日号]?/);
+    if (d && +d[1] >= 1 && +d[1] <= 12 && +d[2] >= 1 && +d[2] <= 31) {
       let y = baseYear;
-      const cand = new Date(y, +d[1] - 1, +d[2]);
-      if (pubTs && cand.getTime() < pubTs * 1000 - 86400000 * 30) y += 1;
+      if (new Date(y, +d[1] - 1, +d[2]).getTime() < pub.getTime() - 86400000 * 30) y += 1;
       return y + '-' + String(d[1]).padStart(2, '0') + '-' + String(d[2]).padStart(2, '0');
+    }
+    d = w.match(/(?:^|[^\d])(\d{1,2})[\/.](\d{1,2})(?:[^\d]|$)/);
+    if (d && +d[1] >= 1 && +d[1] <= 12 && +d[2] >= 1 && +d[2] <= 31) {
+      let y = baseYear;
+      if (new Date(y, +d[1] - 1, +d[2]).getTime() < pub.getTime() - 86400000 * 30) y += 1;
+      return y + '-' + String(d[1]).padStart(2, '0') + '-' + String(d[2]).padStart(2, '0');
+    }
+    if (/今晚|今天|今日/.test(w)) return fmtDate(pub);
+    if (/明天|明日/.test(w)) return fmtDate(new Date(pub.getTime() + 86400000));
+    if (/后天/.test(w)) return fmtDate(new Date(pub.getTime() + 86400000 * 2));
+    d = w.match(/(\d{1,2})\s*天后/);
+    if (d) return fmtDate(new Date(pub.getTime() + 86400000 * (+d[1])));
+    d = w.match(/下周([一二三四五六日天])/);
+    if (d) {
+      const target = '一二三四五六日'.indexOf(d[1] === '天' ? '日' : d[1]) + 1;
+      const cur = pub.getDay() === 0 ? 7 : pub.getDay();
+      return fmtDate(new Date(pub.getTime() + 86400000 * (7 - cur + target)));
+    }
+    for (const name of Object.keys(festivals)) {
+      if (festivals[name] && w.includes(name)) {
+        let y = baseYear;
+        const [mm, dd] = festivals[name];
+        if (new Date(y, mm - 1, dd).getTime() < pub.getTime() - 86400000 * 30) y += 1;
+        return y + '-' + String(mm).padStart(2, '0') + '-' + String(dd).padStart(2, '0');
+      }
     }
   }
   return '';
@@ -135,7 +165,7 @@ async function checkComments(cookie, origIds) {
       if (Array.isArray(data.replies)) texts = texts.concat(data.replies.slice(0, 5).map((x) => x.content && x.content.message || ''));
       const joined = texts.join(' ');
       const drawDate = parseDrawDate(joined, 0);
-      const announced = /中奖名单|恭喜.*中奖|已开奖|开奖结果|获奖名单/.test(joined);
+      const announced = /中奖名单|恭喜.{0,10}中奖|已开奖|开奖结果|获奖名单|中奖的|幸运儿|已抽|抽完了|开完了/.test(joined);
       results[origId] = { drawDate, announced };
     } catch (e) { results[origId] = { drawDate: '', announced: false }; }
     await sleep(300);
@@ -178,14 +208,16 @@ select{font-size:15px;padding:8px;border-radius:8px;border:1px solid #e3e5e7;bac
 .open{color:#00aeec;font-size:12px;flex:none}
 .tag{flex:none;height:fit-content;padding:2px 8px;border-radius:6px;color:#fff;font-size:12px}
 .drawn{background:#00aeec}.pending{background:#fb7299}.normal{background:#9499a0}
-.unknown{background:#f5a623}.suspected{background:#ff8f3d}
+.unknown{background:#f5a623}.suspected{background:#8e6cc8}.suspected-done{background:#2ea86a}
+button.chip.c-drawn{border:2px solid #00aeec}button.chip.c-pending{border:2px solid #fb7299}
+button.chip.c-suspected{border:2px solid #8e6cc8}
 .meta{color:#9499a0;font-size:12px}.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 @media(prefers-color-scheme:dark){body{background:#17181a;color:#e3e5e7}.card{background:#232427}
 .item{border-color:#333}button.ghost,button.chip{background:#33363a;color:#c9ccd0}
 button.chip.on{background:#00aeec;color:#fff}select{background:#232427;color:#e3e5e7;border-color:#444}
 .bar{background:#33363a}}
 </style></head><body>
-<h1>B站抽奖维护台 v0.3.2</h1>
+<h1>B站抽奖维护台 v0.3.3</h1>
 <div class="card">
 <div class="row"><label>扫描范围</label>
 <select id="range"><option value="100">最近 100 条动态</option>
@@ -219,6 +251,7 @@ headers:{'Content-Type':'application/json'},body:body?JSON.stringify(body):undef
 function setStatus(t){statusEl.textContent=t}
 function progress(done,total){bar.style.display='block';
  barFill.style.width=(total?Math.min(100,Math.round(done/total*100)):0)+'%'}
+function isSuspectedDone(it){return !!(it.announced||(it.drawDate&&it.drawDate<=todayStr()))}
 function todayStr(){var d=new Date();return d.getFullYear()+'-'+
  String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
 function counts(){var c={all:items.length};items.forEach(function(i){c[i.category]=(c[i.category]||0)+1});return c}
@@ -269,7 +302,7 @@ function render(){
  [['all','全部'],['drawn','已开奖'],['pending','未开奖·锁定'],['suspected','疑似非官方'],
   ['normal','普通转发'],['unknown','状态未知']].forEach(function(f){
   if(f[0]!=='all'&&!c[f[0]])return;
-  var b=document.createElement('button');b.className='chip'+(filter===f[0]?' on':'');
+  var b=document.createElement('button');b.className='chip c-'+f[0]+(filter===f[0]?' on':'');
   b.textContent=f[1]+' '+(c[f[0]]||0);
   b.onclick=function(){filter=f[0];render()};
   filters.appendChild(b)});
@@ -281,7 +314,8 @@ function render(){
   var d=document.createElement('div');d.className='item';
   d.innerHTML='<input type="checkbox" '+(it.checked?'checked':'')+
    (it.category==='pending'?' disabled':'')+'>'+
-   '<span class="tag '+it.category+'">'+names[it.category]+'</span>'+
+   '<span class="tag '+(it.category==='suspected'&&isSuspectedDone(it)?'suspected-done':it.category)+'">'+
+   (it.category==='suspected'&&isSuspectedDone(it)?'疑似已开奖':names[it.category])+'</span>'+
    '<div style="flex:1;min-width:0;overflow-wrap:anywhere;word-break:break-word"><div class="meta"></div><div class="txt"></div></div>'+
    '<span class="open">查看 ›</span>';
   var meta=it.author+' · '+it.date;
