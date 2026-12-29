@@ -1,4 +1,4 @@
-// B站抽奖维护台 Loon 版 v0.3.1
+// B站抽奖维护台 Loon 版 v0.3.2
 // 原理同 Biliverse：改写「我的」页面数据塞入口，假地址返回面板，面板接口由本脚本处理。
 const STORE_KEY = 'bili-lottery-maintenance-cookie';
 const ENTRY_ID = 129515499;
@@ -71,7 +71,9 @@ async function scanPage(cookie, offset) {
     let category = 'normal';
     if (lottery) category = 'checking';
     else if (/抽奖|开奖|中奖|抽[0-9一二三四五六七八九十]+[位名个]/.test(text)) category = 'suspected';
-    items.push({ id: item.id_str, origId: item.orig.id_str || '', author, text: text.slice(0, 120),
+    items.push({ id: item.id_str, origId: item.orig.id_str || '', author, text: text.slice(0, 200),
+      drawDate: category === 'suspected' ? parseDrawDate(text, pubTs) : '',
+      ageDays: pubTs ? Math.floor((Date.now() / 1000 - pubTs) / 86400) : 0,
       date: pubTs ? new Date(pubTs * 1000).toISOString().slice(0, 10) : '', lottery, category });
   }
   return { seenInPage: list.length, items, offset: (res.data && res.data.offset) || '',
@@ -94,6 +96,50 @@ async function checkStatus(cookie, origIds) {
     }
   }
   await Promise.all([worker(), worker(), worker(), worker(), worker()]);
+  return { results };
+}
+
+
+function parseDrawDate(text, pubTs) {
+  if (!text) return '';
+  const now = new Date();
+  const baseYear = pubTs ? new Date(pubTs * 1000).getFullYear() : now.getFullYear();
+  const windows = [];
+  let m;
+  const kw = /开奖|抽奖时间|公布|截止/g;
+  while ((m = kw.exec(text))) windows.push(text.slice(Math.max(0, m.index - 25), m.index + 25));
+  if (!windows.length) windows.push(text);
+  for (const w of windows) {
+    let d = w.match(/(20\d{2})\s*[年.\/-]\s*(\d{1,2})\s*[月.\/-]\s*(\d{1,2})/);
+    if (d) return d[1] + '-' + String(d[2]).padStart(2, '0') + '-' + String(d[3]).padStart(2, '0');
+    d = w.match(/(\d{1,2})\s*月\s*(\d{1,2})\s*[日号]/);
+    if (d) {
+      let y = baseYear;
+      const cand = new Date(y, +d[1] - 1, +d[2]);
+      if (pubTs && cand.getTime() < pubTs * 1000 - 86400000 * 30) y += 1;
+      return y + '-' + String(d[1]).padStart(2, '0') + '-' + String(d[2]).padStart(2, '0');
+    }
+  }
+  return '';
+}
+
+async function checkComments(cookie, origIds) {
+  const results = {};
+  for (const origId of origIds) {
+    try {
+      const r = await http('get', 'https://api.bilibili.com/x/v2/reply/main?next=0&type=17&oid=' + origId + '&mode=2&plat=1', cookie);
+      let texts = [];
+      const data = r.data || {};
+      if (data.top && Array.isArray(data.top.replies)) texts = texts.concat(data.top.replies.map((x) => x.content && x.content.message || ''));
+      if (data.upper && data.upper.top) texts.push(data.upper.top.content && data.upper.top.content.message || '');
+      if (Array.isArray(data.replies)) texts = texts.concat(data.replies.slice(0, 5).map((x) => x.content && x.content.message || ''));
+      const joined = texts.join(' ');
+      const drawDate = parseDrawDate(joined, 0);
+      const announced = /中奖名单|恭喜.*中奖|已开奖|开奖结果|获奖名单/.test(joined);
+      results[origId] = { drawDate, announced };
+    } catch (e) { results[origId] = { drawDate: '', announced: false }; }
+    await sleep(300);
+  }
   return { results };
 }
 
@@ -139,7 +185,7 @@ select{font-size:15px;padding:8px;border-radius:8px;border:1px solid #e3e5e7;bac
 button.chip.on{background:#00aeec;color:#fff}select{background:#232427;color:#e3e5e7;border-color:#444}
 .bar{background:#33363a}}
 </style></head><body>
-<h1>B站抽奖维护台 v0.3.1</h1>
+<h1>B站抽奖维护台 v0.3.2</h1>
 <div class="card">
 <div class="row"><label>扫描范围</label>
 <select id="range"><option value="100">最近 100 条动态</option>
@@ -155,6 +201,8 @@ button.chip.on{background:#00aeec;color:#fff}select{background:#232427;color:#e3
 <div class="row" style="margin-top:10px">
 <button class="ghost" data-sel="drawn">勾选已开奖</button>
 <button class="ghost" data-sel="suspected">勾选疑似非官方</button>
+<button class="ghost" id="checkComments">查疑似的开奖时间</button>
+<button class="ghost" data-sel="suspectedDone">勾选疑似已开奖</button>
 <button class="ghost" data-sel="normal">勾选普通转发</button>
 <button class="ghost" data-sel="visible">全选当前筛选</button>
 <button class="ghost" data-sel="invert">反选</button>
@@ -171,6 +219,8 @@ headers:{'Content-Type':'application/json'},body:body?JSON.stringify(body):undef
 function setStatus(t){statusEl.textContent=t}
 function progress(done,total){bar.style.display='block';
  barFill.style.width=(total?Math.min(100,Math.round(done/total*100)):0)+'%'}
+function todayStr(){var d=new Date();return d.getFullYear()+'-'+
+ String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
 function counts(){var c={all:items.length};items.forEach(function(i){c[i.category]=(c[i.category]||0)+1});return c}
 api('status').then(function(s){
  if(s.hasCookie)setStatus('登录凭据已就绪，选好扫描范围点「开始扫描」。只删已开奖，未开奖自动锁定。');
@@ -234,7 +284,14 @@ function render(){
    '<span class="tag '+it.category+'">'+names[it.category]+'</span>'+
    '<div style="flex:1;min-width:0;overflow-wrap:anywhere;word-break:break-word"><div class="meta"></div><div class="txt"></div></div>'+
    '<span class="open">查看 ›</span>';
-  d.querySelector('.meta').textContent=it.author+' · '+it.date;
+  var meta=it.author+' · '+it.date;
+  if(it.category==='suspected'){
+   meta+=' · 转发'+it.ageDays+'天前';
+   if(it.announced)meta+=' · 评论区已公布中奖';
+   else if(it.drawDate)meta+=' · 开奖日 '+it.drawDate+(it.drawDate<=todayStr()?'（已过）':'（未到）');
+   else meta+=' · 开奖日未知';
+  }
+  d.querySelector('.meta').textContent=meta;
   d.querySelector('.txt').textContent=it.text||'（无文字）';
   d.querySelector('input').onchange=function(e){it.checked=e.target.checked;updateDel()};
   d.onclick=function(e){if(e.target.tagName==='INPUT')return;
@@ -248,8 +305,26 @@ document.querySelectorAll('[data-sel]').forEach(function(b){
    if(mode==='none')it.checked=false;
    else if(mode==='invert')it.checked=!it.checked;
    else if(mode==='visible'){if(filter==='all'||it.category===filter)it.checked=true}
+   else if(mode==='suspectedDone'){
+    if(it.category==='suspected'&&(it.announced||(it.drawDate&&it.drawDate<=todayStr())))it.checked=true}
    else if(it.category===mode)it.checked=true});
   render()}});
+document.addEventListener('click',function(e){
+ if(e.target.id!=='checkComments')return;
+ var cand=items.filter(function(i){return i.category==='suspected'&&!i.drawDate&&!i.announced});
+ if(!cand.length){setStatus('疑似条目都已有开奖日期，不用查评论区。');return}
+ var done=0;
+ function chunk(){progress(done,cand.length);
+  setStatus('查评论区开奖时间…'+done+'/'+cand.length);
+  if(done>=cand.length){setStatus('查完了。点「勾选疑似已开奖」可勾选已过开奖日或已公布中奖的。');render();return}
+  var part=cand.slice(done,done+10);
+  api('comments',{origIds:part.map(function(i){return i.origId})}).then(function(r){
+   if(r.error)throw new Error(r.error);
+   part.forEach(function(i){var x=r.results[i.origId]||{};
+    if(x.drawDate)i.drawDate=x.drawDate;if(x.announced)i.announced=true});
+   done+=part.length;chunk()})
+  .catch(function(err){setStatus('查评论区失败：'+err.message)})}
+ chunk()});
 function selected(){return items.filter(function(i){return i.checked&&i.category!=='pending'})
  .map(function(i){return i.id})}
 function updateDel(){var n=selected().length;
@@ -305,6 +380,7 @@ delBtn.onclick=function(){var ids=selected();if(!ids.length)return;
       const payload = $request.body ? JSON.parse($request.body) : {};
       if (url.includes('/api/scan-page')) return jsonResponse(await scanPage(cookie, payload.offset || ''));
       if (url.includes('/api/check')) return jsonResponse(await checkStatus(cookie, (payload.origIds || []).slice(0, 40)));
+      if (url.includes('/api/comments')) return jsonResponse(await checkComments(cookie, (payload.origIds || []).slice(0, 10)));
       if (url.includes('/api/delete')) return jsonResponse(await deleteChunk(cookie, (payload.ids || []).slice(0, 20)));
       return jsonResponse({ error: '未知接口' });
     }
