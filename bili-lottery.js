@@ -1,4 +1,4 @@
-// B站抽奖维护台 Loon 版 v0.1.0
+// B站抽奖维护台 Loon 版 v0.2.0
 // 原理同 Biliverse：改写「我的」页面数据塞入口，假地址返回面板，面板接口由本脚本处理。
 const STORE_KEY = 'bili-lottery-maintenance-cookie';
 const ENTRY_ID = 129515499;
@@ -53,49 +53,48 @@ function origText(orig) {
   return '';
 }
 
-async function scan(cookie, maxScan) {
+async function scanPage(cookie, offset) {
   const uid = cookieVal(cookie, 'DedeUserID');
   if (!uid) throw new Error('没拿到账号 ID，请先在 Safari 打开一次 B 站网页版');
-  let offset = '', seen = 0, hasMore = true;
+  const url = 'https://api.bilibili.com/x/polymer/web-dynamic/v1/feed/space?offset=' + encodeURIComponent(offset || '') +
+    '&host_mid=' + uid + '&timezone_offset=-480&platform=web&web_location=333.1387&features=' + FEATURES;
+  const res = await http('get', url, cookie);
+  if (res.code !== 0) throw new Error('动态接口报错 code=' + res.code + ' ' + (res.message || ''));
+  const list = (res.data && res.data.items) || [];
   const items = [];
-  while (hasMore && seen < maxScan) {
-    const url = 'https://api.bilibili.com/x/polymer/web-dynamic/v1/feed/space?offset=' + encodeURIComponent(offset) +
-      '&host_mid=' + uid + '&timezone_offset=-480&platform=web&web_location=333.1387&features=' + FEATURES;
-    const res = await http('get', url, cookie);
-    if (res.code !== 0) throw new Error('动态接口报错 code=' + res.code + ' ' + (res.message || ''));
-    const list = (res.data && res.data.items) || [];
-    if (!list.length) break;
-    seen += list.length;
-    offset = res.data.offset || '';
-    hasMore = !!res.data.has_more && !!offset;
-    for (const item of list) {
-      if (item.type !== 'DYNAMIC_TYPE_FORWARD' || !item.orig) continue;
-      const author = (item.orig.modules && item.orig.modules.module_author && item.orig.modules.module_author.name) || '';
-      const pubTs = (item.modules && item.modules.module_author && item.modules.module_author.pub_ts) || 0;
-      items.push({ id: item.id_str, origId: item.orig.id_str || '', author, text: origText(item.orig).slice(0, 120),
-        date: pubTs ? new Date(pubTs * 1000).toISOString().slice(0, 10) : '',
-        lottery: hasLotteryNode(item.orig), category: 'normal' });
-    }
-    if (hasMore && seen < maxScan) await sleep(600);
+  for (const item of list) {
+    if (item.type !== 'DYNAMIC_TYPE_FORWARD' || !item.orig) continue;
+    const author = (item.orig.modules && item.orig.modules.module_author && item.orig.modules.module_author.name) || '';
+    const pubTs = (item.modules && item.modules.module_author && item.modules.module_author.pub_ts) || 0;
+    const text = origText(item.orig);
+    const lottery = hasLotteryNode(item.orig);
+    let category = 'normal';
+    if (lottery) category = 'checking';
+    else if (/抽奖|开奖|中奖|抽[0-9一二三四五六七八九十]+[位名个]/.test(text)) category = 'suspected';
+    items.push({ id: item.id_str, origId: item.orig.id_str || '', author, text: text.slice(0, 120),
+      date: pubTs ? new Date(pubTs * 1000).toISOString().slice(0, 10) : '', lottery, category });
   }
-  const candidates = items.filter((i) => i.lottery && i.origId);
+  return { seenInPage: list.length, items, offset: (res.data && res.data.offset) || '',
+    hasMore: !!(res.data && res.data.has_more && res.data.offset) };
+}
+
+async function checkStatus(cookie, origIds) {
+  const results = {};
   let idx = 0;
   async function worker() {
-    while (idx < candidates.length) {
-      const c = candidates[idx++];
+    while (idx < origIds.length) {
+      const origId = origIds[idx++];
       try {
-        const r = await http('get', 'https://api.vc.bilibili.com/lottery_svr/v1/lottery_svr/lottery_notice?business_type=4&business_id=' + c.origId, cookie);
-        if (r.code === 0 && r.data && r.data.status === 2) c.category = 'drawn';
-        else if (r.code === 0 && r.data && r.data.status === 0) c.category = 'pending';
-        else c.category = 'unknown';
-      } catch (e) { c.category = 'unknown'; }
+        const r = await http('get', 'https://api.vc.bilibili.com/lottery_svr/v1/lottery_svr/lottery_notice?business_type=4&business_id=' + origId, cookie);
+        if (r.code === 0 && r.data && r.data.status === 2) results[origId] = 'drawn';
+        else if (r.code === 0 && r.data && r.data.status === 0) results[origId] = 'pending';
+        else results[origId] = 'unknown';
+      } catch (e) { results[origId] = 'unknown'; }
       await sleep(120);
     }
   }
   await Promise.all([worker(), worker(), worker(), worker(), worker()]);
-  const counts = { seen, forward: items.length, drawn: 0, pending: 0, unknown: 0, normal: 0 };
-  for (const i of items) counts[i.category] = (counts[i.category] || 0) + 1;
-  return { counts, items };
+  return { results };
 }
 
 async function deleteChunk(cookie, ids) {
@@ -117,58 +116,147 @@ const PANEL_HTML = `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8
 <title>抽奖维护</title><style>
 body{font-family:-apple-system,sans-serif;margin:0;padding:16px;background:#f6f7f8;color:#18191c}
 h1{font-size:20px;margin:4px 0 12px}.card{background:#fff;border-radius:12px;padding:14px;margin-bottom:12px}
-button{background:#00aeec;color:#fff;border:0;border-radius:8px;padding:10px 18px;font-size:16px}
+button{background:#00aeec;color:#fff;border:0;border-radius:8px;padding:9px 14px;font-size:15px}
 button:disabled{background:#c9ccd0}button.danger{background:#fb7299}
+button.ghost{background:#eef1f3;color:#18191c;padding:7px 12px;font-size:14px}
+button.chip{background:#eef1f3;color:#61666d;padding:6px 12px;font-size:14px;border-radius:999px}
+button.chip.on{background:#00aeec;color:#fff}
+select{font-size:15px;padding:8px;border-radius:8px;border:1px solid #e3e5e7;background:#fff;color:#18191c}
 #status{color:#61666d;font-size:14px;line-height:1.6;white-space:pre-wrap}
+.bar{height:8px;background:#eef1f3;border-radius:999px;overflow:hidden;margin-top:10px;display:none}
+.bar>div{height:100%;width:0;background:#00aeec;transition:width .3s}
 .item{display:flex;gap:10px;padding:10px 0;border-bottom:1px solid #f1f2f3;font-size:14px}
 .tag{flex:none;height:fit-content;padding:2px 8px;border-radius:6px;color:#fff;font-size:12px}
-.drawn{background:#00aeec}.pending{background:#fb7299}.normal{background:#9499a0}.unknown{background:#f5a623}
-.meta{color:#9499a0;font-size:12px}.row{display:flex;gap:10px;flex-wrap:wrap}
-@media(prefers-color-scheme:dark){body{background:#17181a;color:#e3e5e7}.card{background:#232427}.item{border-color:#333}}
+.drawn{background:#00aeec}.pending{background:#fb7299}.normal{background:#9499a0}
+.unknown{background:#f5a623}.suspected{background:#ff8f3d}
+.meta{color:#9499a0;font-size:12px}.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+@media(prefers-color-scheme:dark){body{background:#17181a;color:#e3e5e7}.card{background:#232427}
+.item{border-color:#333}button.ghost,button.chip{background:#33363a;color:#c9ccd0}
+button.chip.on{background:#00aeec;color:#fff}select{background:#232427;color:#e3e5e7;border-color:#444}
+.bar{background:#33363a}}
 </style></head><body>
 <h1>B站抽奖维护台</h1>
-<div class="card"><div id="status">正在检查登录凭据…</div>
+<div class="card">
+<div class="row"><label>扫描范围</label>
+<select id="range"><option value="100">最近 100 条动态</option>
+<option value="300" selected>最近 300 条动态</option>
+<option value="600">最近 600 条动态</option>
+<option value="1200">最近 1200 条动态</option></select></div>
+<div id="status" style="margin-top:10px">正在检查登录凭据…</div>
+<div class="bar" id="bar"><div id="barFill"></div></div>
 <div class="row" style="margin-top:12px"><button id="scan">开始扫描</button>
 <button id="del" class="danger" disabled>删除勾选</button></div></div>
+<div class="card" id="toolCard" style="display:none">
+<div class="row" id="filters"></div>
+<div class="row" style="margin-top:10px">
+<button class="ghost" data-sel="drawn">勾选已开奖</button>
+<button class="ghost" data-sel="suspected">勾选疑似非官方</button>
+<button class="ghost" data-sel="normal">勾选普通转发</button>
+<button class="ghost" data-sel="visible">全选当前筛选</button>
+<button class="ghost" data-sel="invert">反选</button>
+<button class="ghost" data-sel="none">清空勾选</button>
+</div></div>
 <div class="card" id="listCard" style="display:none"><div id="list"></div></div>
 <script>
-var items=[],statusEl=document.getElementById('status'),scanBtn=document.getElementById('scan'),delBtn=document.getElementById('del');
+var items=[],filter='all',statusEl=document.getElementById('status'),
+scanBtn=document.getElementById('scan'),delBtn=document.getElementById('del'),
+bar=document.getElementById('bar'),barFill=document.getElementById('barFill');
+var names={drawn:'已开奖',pending:'未开奖·锁定',suspected:'疑似非官方',normal:'普通转发',unknown:'状态未知'};
 function api(path,body){return fetch('/lottery-maintenance/api/'+path,{method:body?'POST':'GET',
 headers:{'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined}).then(function(r){return r.json()})}
 function setStatus(t){statusEl.textContent=t}
+function progress(done,total){bar.style.display='block';
+ barFill.style.width=(total?Math.min(100,Math.round(done/total*100)):0)+'%'}
+function counts(){var c={all:items.length};items.forEach(function(i){c[i.category]=(c[i.category]||0)+1});return c}
 api('status').then(function(s){
- if(s.hasCookie)setStatus('登录凭据已就绪，点「开始扫描」。扫描最近 300 条动态，只删已开奖，未开奖自动锁定。');
+ if(s.hasCookie)setStatus('登录凭据已就绪，选好扫描范围点「开始扫描」。只删已开奖，未开奖自动锁定。');
  else setStatus('还没拿到登录凭据。请先用 Safari 打开 bilibili.com 并登录，然后回到这里重新打开面板。');
 }).catch(function(e){setStatus('检查失败：'+e)});
-scanBtn.onclick=function(){scanBtn.disabled=true;delBtn.disabled=true;setStatus('扫描中，官方抽奖逐条确认开奖状态，请稍等…');
- api('scan',{max:300}).then(function(r){scanBtn.disabled=false;
-  if(r.error){setStatus('扫描失败：'+r.error);return}
-  items=r.items;var c=r.counts;
-  setStatus('共看 '+c.seen+' 条动态，转发 '+c.forward+' 条：已开奖 '+c.drawn+'，未开奖 '+c.pending+'（锁定），普通转发 '+c.normal+'，状态未知 '+c.unknown+'。');
-  render();}).catch(function(e){scanBtn.disabled=false;setStatus('扫描失败：'+e)})};
-function render(){var list=document.getElementById('list');list.innerHTML='';
+scanBtn.onclick=function(){
+ var max=+document.getElementById('range').value;
+ scanBtn.disabled=true;delBtn.disabled=true;items=[];filter='all';
+ document.getElementById('toolCard').style.display='none';
+ document.getElementById('listCard').style.display='none';
+ var seen=0,offset='';
+ function page(){
+  progress(seen,max);setStatus('扫描动态中…已看 '+seen+'/'+max+' 条，转发候选 '+items.length+' 条');
+  api('scan-page',{offset:offset}).then(function(r){
+   if(r.error)throw new Error(r.error);
+   seen+=r.seenInPage;items=items.concat(r.items);offset=r.offset;
+   if(r.hasMore&&seen<max&&r.seenInPage>0){page();return}
+   check();
+  }).catch(fail)}
+ function check(){
+  var cand=items.filter(function(i){return i.category==='checking'});
+  var done=0;
+  function chunk(){
+   progress(done,cand.length);
+   setStatus('确认开奖状态中…'+done+'/'+cand.length+' 条官方抽奖');
+   if(done>=cand.length){finish();return}
+   var part=cand.slice(done,done+40);
+   api('check',{origIds:part.map(function(i){return i.origId})}).then(function(r){
+    if(r.error)throw new Error(r.error);
+    part.forEach(function(i){i.category=r.results[i.origId]||'unknown'});
+    done+=part.length;chunk();
+   }).catch(fail)}
+  chunk()}
+ function finish(){
+  progress(1,1);scanBtn.disabled=false;
+  var c=counts();
+  setStatus('扫描完成。共看 '+seen+' 条动态，转发 '+(c.all||0)+' 条：已开奖 '+(c.drawn||0)+
+   '，未开奖 '+(c.pending||0)+'（锁定），疑似非官方 '+(c.suspected||0)+
+   '，普通转发 '+(c.normal||0)+'，状态未知 '+(c.unknown||0)+'。');
+  items.forEach(function(i){i.checked=i.category==='drawn'});
+  render()}
+ function fail(e){scanBtn.disabled=false;bar.style.display='none';setStatus('扫描失败：'+e.message)}
+ page()};
+function render(){
+ var c=counts(),filters=document.getElementById('filters');filters.innerHTML='';
+ [['all','全部'],['drawn','已开奖'],['pending','未开奖·锁定'],['suspected','疑似非官方'],
+  ['normal','普通转发'],['unknown','状态未知']].forEach(function(f){
+  if(f[0]!=='all'&&!c[f[0]])return;
+  var b=document.createElement('button');b.className='chip'+(filter===f[0]?' on':'');
+  b.textContent=f[1]+' '+(c[f[0]]||0);
+  b.onclick=function(){filter=f[0];render()};
+  filters.appendChild(b)});
+ document.getElementById('toolCard').style.display='block';
+ var list=document.getElementById('list');list.innerHTML='';
  document.getElementById('listCard').style.display='block';
- var names={drawn:'已开奖',pending:'未开奖·锁定',normal:'普通转发',unknown:'状态未知'};
- items.forEach(function(it,i){var d=document.createElement('div');d.className='item';
-  var checked=it.category==='drawn'?'checked':'',dis=it.category==='pending'?'disabled':'';
-  d.innerHTML='<input type="checkbox" data-i="'+i+'" '+checked+' '+dis+'>'+
+ items.forEach(function(it){
+  if(filter!=='all'&&it.category!==filter)return;
+  var d=document.createElement('div');d.className='item';
+  d.innerHTML='<input type="checkbox" '+(it.checked?'checked':'')+
+   (it.category==='pending'?' disabled':'')+'>'+
    '<span class="tag '+it.category+'">'+names[it.category]+'</span>'+
    '<div><div class="meta"></div><div class="txt"></div></div>';
   d.querySelector('.meta').textContent=it.author+' · '+it.date;
   d.querySelector('.txt').textContent=it.text||'（无文字）';
+  d.querySelector('input').onchange=function(e){it.checked=e.target.checked;updateDel()};
   list.appendChild(d)});
- delBtn.disabled=false;updateDel();
- list.onchange=updateDel;}
-function selected(){return Array.prototype.slice.call(document.querySelectorAll('input[type=checkbox]:checked'))
- .map(function(b){return items[+b.dataset.i].id})}
-function updateDel(){delBtn.textContent='删除勾选（'+selected().length+' 条）'}
+ updateDel()}
+document.querySelectorAll('[data-sel]').forEach(function(b){
+ b.onclick=function(){var mode=b.dataset.sel;
+  items.forEach(function(it){
+   if(it.category==='pending'){it.checked=false;return}
+   if(mode==='none')it.checked=false;
+   else if(mode==='invert')it.checked=!it.checked;
+   else if(mode==='visible'){if(filter==='all'||it.category===filter)it.checked=true}
+   else if(it.category===mode)it.checked=true});
+  render()}});
+function selected(){return items.filter(function(i){return i.checked&&i.category!=='pending'})
+ .map(function(i){return i.id})}
+function updateDel(){var n=selected().length;
+ delBtn.disabled=!n;delBtn.textContent='删除勾选（'+n+' 条）'}
 delBtn.onclick=function(){var ids=selected();if(!ids.length)return;
  if(!confirm('确定删除勾选的 '+ids.length+' 条动态吗？删除不可恢复，未开奖的不在其中。'))return;
  delBtn.disabled=true;scanBtn.disabled=true;var done=0,ok=0,fail=0;
- function next(){if(done>=ids.length){setStatus('删除完成：成功 '+ok+' 条，失败 '+fail+' 条。重新扫描可确认。');
+ function next(){progress(done,ids.length);
+  if(done>=ids.length){setStatus('删除完成：成功 '+ok+' 条，失败 '+fail+' 条。重新扫描可确认。');
    scanBtn.disabled=false;return}
-  var chunk=ids.slice(done,done+20);setStatus('删除中 '+done+'/'+ids.length+'…保持页面打开');
-  api('delete',{ids:chunk}).then(function(r){if(r.error){setStatus('删除中断：'+r.error);scanBtn.disabled=false;return}
+  var chunk=ids.slice(done,done+20);
+  setStatus('删除中 '+done+'/'+ids.length+'…保持页面打开');
+  api('delete',{ids:chunk}).then(function(r){
+   if(r.error){setStatus('删除中断：'+r.error);scanBtn.disabled=false;return}
    ok+=r.ok;fail+=r.failed.length;done+=chunk.length;next()})
   .catch(function(e){setStatus('删除中断：'+e);scanBtn.disabled=false})}
  next()};
@@ -204,7 +292,8 @@ delBtn.onclick=function(){var ids=selected();if(!ids.length)return;
       }
       if (!cookie) return jsonResponse({ error: '还没拿到登录凭据，请先用 Safari 打开 bilibili.com 并登录' });
       const payload = $request.body ? JSON.parse($request.body) : {};
-      if (url.includes('/api/scan')) return jsonResponse(await scan(cookie, Math.min(payload.max || 300, 600)));
+      if (url.includes('/api/scan-page')) return jsonResponse(await scanPage(cookie, payload.offset || ''));
+      if (url.includes('/api/check')) return jsonResponse(await checkStatus(cookie, (payload.origIds || []).slice(0, 40)));
       if (url.includes('/api/delete')) return jsonResponse(await deleteChunk(cookie, (payload.ids || []).slice(0, 20)));
       return jsonResponse({ error: '未知接口' });
     }
