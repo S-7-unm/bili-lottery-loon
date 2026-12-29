@@ -1,4 +1,4 @@
-// B站抽奖维护台 Loon 版 v0.3.4
+// B站抽奖维护台 Loon 版 v0.3.5
 // 原理同 Biliverse：改写「我的」页面数据塞入口，假地址返回面板，面板接口由本脚本处理。
 const STORE_KEY = 'bili-lottery-maintenance-cookie';
 const ENTRY_ID = 129515499;
@@ -211,13 +211,16 @@ select{font-size:15px;padding:8px;border-radius:8px;border:1px solid #e3e5e7;bac
 .unknown{background:#f5a623}.suspected{background:#b79ced}.suspected-done{background:#6d28a8}
 button.chip.c-drawn{border:2px solid #0077b6}button.chip.c-pending{border:2px solid #7fc8e8}
 button.chip.c-suspected{border:2px solid #8e6cc8}
-.meta{color:#9499a0;font-size:12px}.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.meta{color:#9499a0;font-size:12px}
+.group{margin-top:12px}.group:first-child{margin-top:0}
+.gtitle{font-size:13px;font-weight:600;margin-bottom:6px}
+.gtitle.blue{color:#0077b6}.gtitle.purple{color:#6d28a8}.gtitle.gray{color:#61666d}.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 @media(prefers-color-scheme:dark){body{background:#17181a;color:#e3e5e7}.card{background:#232427}
 .item{border-color:#333}button.ghost,button.chip{background:#33363a;color:#c9ccd0}
 button.chip.on{background:#00aeec;color:#fff}select{background:#232427;color:#e3e5e7;border-color:#444}
 .bar{background:#33363a}}
 </style></head><body>
-<h1>B站抽奖维护台 v0.3.4</h1>
+<h1>B站抽奖维护台 v0.3.5</h1>
 <div class="card">
 <div class="row"><label>扫描范围</label>
 <select id="range"><option value="100">最近 100 条动态</option>
@@ -229,17 +232,28 @@ button.chip.on{background:#00aeec;color:#fff}select{background:#232427;color:#e3
 <div class="row" style="margin-top:12px"><button id="scan">开始扫描</button>
 <button id="del" class="danger" disabled>删除勾选</button></div></div>
 <div class="card" id="toolCard" style="display:none">
-<div class="row" id="filters"></div>
-<div class="row" style="margin-top:10px">
-<button class="ghost" data-sel="drawn">勾选已开奖</button>
-<button class="ghost" data-sel="suspected">勾选疑似非官方</button>
-<button class="ghost" id="checkComments">查疑似的开奖时间</button>
+<div class="group"><div class="gtitle gray">全部</div>
+<div class="row" id="f-all"></div></div>
+<div class="group"><div class="gtitle blue">官方抽奖</div>
+<div class="row" id="f-official"></div>
+<div class="row" style="margin-top:8px">
+<button class="ghost" data-sel="drawn">勾选已开奖</button></div></div>
+<div class="group"><div class="gtitle purple">非官方抽奖</div>
+<div class="row" id="f-suspected"></div>
+<div class="row" style="margin-top:8px">
+<button class="ghost" id="checkComments">查开奖时间</button>
 <button class="ghost" data-sel="suspectedDone">勾选疑似已开奖</button>
-<button class="ghost" data-sel="normal">勾选普通转发</button>
+<button class="ghost" data-sel="suspected">勾选全部疑似</button></div></div>
+<div class="group"><div class="gtitle gray">普通转发</div>
+<div class="row" id="f-normal"></div>
+<div class="row" style="margin-top:8px">
+<button class="ghost" data-sel="normal">勾选普通转发</button></div></div>
+<div class="group"><div class="gtitle gray">通用</div>
+<div class="row">
 <button class="ghost" data-sel="visible">全选当前筛选</button>
 <button class="ghost" data-sel="invert">反选</button>
 <button class="ghost" data-sel="none">清空勾选</button>
-</div></div>
+</div></div></div>
 <div class="card" id="listCard" style="display:none"><div id="list"></div></div>
 <script>
 var items=[],filter='all',statusEl=document.getElementById('status'),
@@ -298,14 +312,17 @@ scanBtn.onclick=function(){
  function fail(e){scanBtn.disabled=false;bar.style.display='none';setStatus('扫描失败：'+e.message)}
  page()};
 function render(){
- var c=counts(),filters=document.getElementById('filters');filters.innerHTML='';
- [['all','全部'],['drawn','已开奖'],['pending','未开奖·锁定'],['suspected','疑似非官方'],
-  ['normal','普通转发'],['unknown','状态未知']].forEach(function(f){
+ var c=counts();
+ ['f-all','f-official','f-suspected','f-normal'].forEach(function(id){
+  document.getElementById(id).innerHTML=''});
+ [['all','全部','f-all'],['drawn','已开奖','f-official'],['pending','未开奖·锁定','f-official'],
+  ['suspected','疑似非官方','f-suspected'],['normal','普通转发','f-normal'],
+  ['unknown','状态未知','f-normal']].forEach(function(f){
   if(f[0]!=='all'&&!c[f[0]])return;
   var b=document.createElement('button');b.className='chip c-'+f[0]+(filter===f[0]?' on':'');
   b.textContent=f[1]+' '+(c[f[0]]||0);
   b.onclick=function(){filter=f[0];render()};
-  filters.appendChild(b)});
+  document.getElementById(f[2]).appendChild(b)});
  document.getElementById('toolCard').style.display='block';
  var list=document.getElementById('list');list.innerHTML='';
  document.getElementById('listCard').style.display='block';
